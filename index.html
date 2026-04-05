@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>8 Guild St - 智能加建项目甘特图</title>
+    
+    <!-- 引入 Tailwind CSS 用于整体布局 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- 引入 Frappe Gantt CSS 与 JS -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/frappe-gantt/0.6.1/frappe-gantt.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/frappe-gantt/0.6.1/frappe-gantt.min.js"></script>
+
+    <!-- 引入 Marked.js 用于渲染 Gemini 返回的 Markdown 文本 -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    
+    <style>
+        body {
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            background-color: #f3f4f6;
+        }
+
+        .chart-wrapper {
+            overflow-x: auto;
+            background-color: #ffffff;
+            border-radius: 0.5rem;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            padding: 1.5rem;
+            min-height: 500px; 
+        }
+
+        .gantt .bar-label {
+            fill: #ffffff;
+            font-weight: 500;
+            font-size: 12px;
+            text-shadow: 0px 1px 2px rgba(0,0,0,0.4);
+            pointer-events: none;
+        }
+        
+        .gantt .grid-header { fill: #ffffff; }
+
+        /* 为七个不同施工阶段定制颜色 */
+        .phase-1 .bar { fill: #3b82f6; cursor: pointer; }
+        .phase-1 .bar-progress { fill: #2563eb; }
+        .phase-2 .bar { fill: #10b981; cursor: pointer; }
+        .phase-2 .bar-progress { fill: #059669; }
+        .phase-3 .bar { fill: #f59e0b; cursor: pointer; }
+        .phase-3 .bar-progress { fill: #d97706; }
+        .phase-4 .bar { fill: #8b5cf6; cursor: pointer; }
+        .phase-4 .bar-progress { fill: #7c3aed; }
+        .phase-5 .bar { fill: #ec4899; cursor: pointer; }
+        .phase-5 .bar-progress { fill: #db2777; }
+        .phase-6 .bar { fill: #f97316; cursor: pointer; }
+        .phase-6 .bar-progress { fill: #ea580c; }
+        .phase-7 .bar { fill: #14b8a6; cursor: pointer; }
+        .phase-7 .bar-progress { fill: #0d9488; }
+        
+        /* 针对市政检查节点的特殊闪烁特效 */
+        .checkpoint-task .bar { stroke: #ef4444; stroke-width: 2px; }
+
+        .gantt-popup { z-index: 40 !important; }
+
+        .modal-enter {
+            opacity: 0;
+            transform: scale(0.95);
+            transition: all 0.2s ease-out;
+        }
+        .modal-enter-active {
+            opacity: 1;
+            transform: scale(1);
+        }
+
+        .prose h3 { font-size: 1.125rem; font-weight: 600; margin-top: 1rem; margin-bottom: 0.5rem; color: #1f2937; }
+        .prose p { margin-bottom: 0.5rem; color: #4b5563; line-height: 1.5; }
+        .prose ul { list-style-type: disc; padding-left: 1.25rem; margin-bottom: 0.5rem; color: #4b5563; }
+        .prose li { margin-bottom: 0.25rem; }
+        .prose strong { color: #111827; font-weight: 600; }
+    </style>
+</head>
+<body class="p-4 md:p-8 text-gray-800">
+
+    <div class="max-w-7xl mx-auto">
+        <!-- 头部信息 -->
+        <header class="mb-6 flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4">
+            <div>
+                <h1 class="text-3xl font-bold text-gray-900">8 Guild St 住宅加建与改造项目</h1>
+                <p class="text-sm text-gray-500 mt-1">项目包含 484 sqft 新建扩容及全屋 Gut Rehab，包含雨水系统与 Town Checkpoints。</p>
+            </div>
+            
+            <div class="flex flex-col sm:flex-row gap-3">
+                <button onclick="generateGlobalReport()" class="flex items-center justify-center gap-2 px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-md shadow-sm hover:bg-indigo-700 transition-colors">
+                    <span>✨ AI 项目全景评估</span>
+                </button>
+                
+                <!-- 视图控制按钮 -->
+                <div class="flex bg-gray-200 p-1 rounded-lg">
+                    <button onclick="changeViewMode('Day', this)" class="view-btn flex-1 px-4 py-2 text-sm font-medium rounded-md text-gray-700 hover:bg-white hover:shadow-sm transition-all bg-white shadow-sm">日视图</button>
+                    <button onclick="changeViewMode('Week', this)" class="view-btn flex-1 px-4 py-2 text-sm font-medium rounded-md text-gray-700 hover:bg-white hover:shadow-sm transition-all">周视图</button>
+                    <button onclick="changeViewMode('Month', this)" class="view-btn flex-1 px-4 py-2 text-sm font-medium rounded-md text-gray-700 hover:bg-white hover:shadow-sm transition-all">月视图</button>
+                </div>
+            </div>
+        </header>
+
+        <!-- 全局报告展示区 -->
+        <div id="global-report-container" class="hidden mb-6 bg-indigo-50 border border-indigo-100 rounded-lg p-5 shadow-sm">
+            <div class="flex justify-between items-start mb-4">
+                <h2 class="text-lg font-bold text-indigo-900 flex items-center gap-2">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                    项目全局智能评估报告
+                </h2>
+                <button onclick="document.getElementById('global-report-container').classList.add('hidden')" class="text-indigo-400 hover:text-indigo-700">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+            </div>
+            <div id="global-report-content" class="prose text-sm max-w-none text-indigo-900">
+                <!-- 报告内容将在这里渲染 -->
+            </div>
+        </div>
+
+        <!-- 甘特图渲染容器 -->
+        <div class="chart-wrapper">
+            <svg id="gantt"></svg>
+        </div>
+
+        <!-- 动态图例说明与模块周期 -->
+        <div id="dynamic-legend" class="flex flex-wrap mt-6 p-5 bg-white rounded-lg shadow-sm border border-gray-200 text-sm font-medium text-gray-700">
+            <!-- JS 自动注入各模块的工作日周期 -->
+        </div>
+    </div>
+
+    <!-- AI 任务顾问模态框 (Modal) -->
+    <div id="task-modal" class="fixed inset-0 z-50 hidden overflow-y-auto" aria-labelledby="modal-title" role="dialog" aria-modal="true">
+        <div class="flex items-end justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
+            <!-- 背景遮罩 -->
+            <div class="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity" aria-hidden="true" onclick="closeModal()"></div>
+            <span class="hidden sm:inline-block sm:align-middle sm:h-screen" aria-hidden="true">&#8203;</span>
+            
+            <!-- 模态框主体 -->
+            <div class="inline-block align-bottom bg-white rounded-xl text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-2xl sm:w-full modal-enter" id="modal-content">
+                <div class="bg-white px-4 pt-5 pb-4 sm:p-6 sm:pb-4">
+                    <div class="sm:flex sm:items-start">
+                        <div class="mx-auto flex-shrink-0 flex items-center justify-center h-12 w-12 rounded-full bg-blue-100 sm:mx-0 sm:h-10 sm:w-10">
+                            <svg class="h-6 w-6 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" />
+                            </svg>
+                        </div>
+                        <div class="mt-3 text-center sm:mt-0 sm:ml-4 sm:text-left w-full">
+                            <h3 class="text-xl leading-6 font-bold text-gray-900" id="modal-task-title">任务名称</h3>
+                            <div class="mt-2 text-sm text-gray-500 border-b border-gray-100 pb-3 mb-3">
+                                实际需做工期: <span id="modal-task-duration" class="font-medium text-gray-800"></span> 天 | 
+                                日历排期: <span id="modal-task-start" class="font-medium text-gray-800"></span> 至 
+                                <span id="modal-task-end" class="font-medium text-gray-800"></span>
+                            </div>
+                            
+                            <!-- AI 操作按钮 -->
+                            <div class="flex flex-wrap gap-2 mb-4">
+                                <button onclick="triggerAI('risk')" class="inline-flex items-center px-3 py-1.5 border border-transparent text-xs font-medium rounded-full shadow-sm text-white bg-rose-500 hover:bg-rose-600 focus:outline-none">
+                                    ✨ 风险预测与应对
+                                </button>
+                                <button onclick="triggerAI('materials')" class="inline-flex items-center px-3 py-1.5 border border-transparent text-xs font-medium rounded-full shadow-sm text-white bg-emerald-500 hover:bg-emerald-600 focus:outline-none">
+                                    ✨ 物料及机械建议
+                                </button>
+                            </div>
+
+                            <!-- AI 生成内容展示区 -->
+                            <div id="ai-response-container" class="bg-gray-50 rounded-lg p-4 hidden">
+                                <div id="ai-loading" class="hidden flex flex-col items-center justify-center py-6">
+                                    <svg class="animate-spin -ml-1 mr-3 h-8 w-8 text-indigo-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                                    </svg>
+                                    <p class="mt-2 text-sm text-gray-500">Gemini AI 正在深度分析中...</p>
+                                </div>
+                                <div id="ai-result" class="prose prose-sm max-w-none text-left"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="bg-gray-50 px-4 py-3 sm:px-6 sm:flex sm:flex-row-reverse">
+                    <button type="button" class="mt-3 w-full inline-flex justify-center rounded-md border border-gray-300 shadow-sm px-4 py-2 bg-white text-base font-medium text-gray-700 hover:bg-gray-50 focus:outline-none sm:mt-0 sm:ml-3 sm:w-auto sm:text-sm" onclick="closeModal()">
+                        关闭
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // API 设置与通用通信函数
+        // ==========================================
+        const apiKey = ""; // Gemini API Key 会在运行时自动注入
+        let currentSelectedTask = null;
+
+        async function fetchGeminiAPI(prompt, systemInstructionText) {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+            const payload = {
+                contents: [{ parts: [{ text: prompt }] }],
+                systemInstruction: { parts: [{ text: systemInstructionText }] }
+            };
+
+            let retries = 5, delay = 1000;
+            for (let i = 0; i < retries; i++) {
+                try {
+                    const response = await fetch(url, {
+                        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+                    });
+                    if (!response.ok) throw new Error(`API Error: ${response.status}`);
+                    const data = await response.json();
+                    return data.candidates?.[0]?.content?.parts?.[0]?.text || "暂无结果";
+                } catch (e) {
+                    if (i === retries - 1) return "非常抱歉，AI 暂不可用或网络异常。请稍后再试。";
+                    await new Promise(r => setTimeout(r, delay));
+                    delay *= 2;
+                }
+            }
+        }
+
+        // ==========================================
+        // 业务数据与甘特图初始化 (跳过周日的调度逻辑)
+        // ==========================================
+        const projectStartDate = new Date(2026, 3, 6); // 2026年4月6日 (周一)启动
+
+        // 数据中加入了 Town Checkpoints (带有 🚨 标志)
+        const rawTasks = [
+            // Phase 1
+            { id: 'T1', name: '地基墙模板 (Wall Forms)', duration: 2, deps: [], phase: '1' },
+            { id: 'T2', name: '雨水管理系统 (Shea System)', duration: 2, deps: [], phase: '1' },
+            { id: 'T3', name: '🚨 Town Check: 浇筑前/雨水系统', duration: 1, deps: ['T1', 'T2'], phase: '1', isCheck: true },
+            { id: 'T4', name: '浇筑地基墙 (Pour)', duration: 1, deps: ['T3'], phase: '1' },
+            { id: 'T5', name: '拆模与外墙防水 (Damp-proofing)', duration: 3, deps: ['T4'], phase: '1' },
+            { id: 'T6', name: '地基回填与压实 (Backfill)', duration: 2, deps: ['T5'], phase: '1' },
+            { id: 'T7', name: '地下室及地坪浇筑 (Slab)', duration: 3, deps: ['T6'], phase: '1' },
+
+            // Phase 2
+            { id: 'T8', name: '底座与一楼楼板', duration: 3, deps: ['T6'], phase: '2' },
+            { id: 'T9', name: '一楼外墙与承重墙', duration: 4, deps: ['T8'], phase: '2' },
+            { id: 'T10', name: '二楼楼板与结构', duration: 3, deps: ['T9'], phase: '2' },
+            { id: 'T11', name: '二楼外墙与内墙', duration: 4, deps: ['T10'], phase: '2' },
+            { id: 'T12', name: '屋顶与阁楼桁架', duration: 5, deps: ['T11'], phase: '2' },
+            { id: 'T13', name: '外墙封板与防水膜', duration: 3, deps: ['T12'], phase: '2' },
+            { id: 'T14', name: '屋顶防冰雪屏障与沥青瓦', duration: 4, deps: ['T12'], phase: '2' },
+            { id: 'T15', name: '门窗安装', duration: 3, deps: ['T13'], phase: '2' },
+
+            // Phase 3
+            { id: 'T16', name: '暖通空调毛坯布管', duration: 5, deps: ['T13'], phase: '3' },
+            { id: 'T17', name: '水管毛坯布管', duration: 5, deps: ['T13'], phase: '3' },
+            { id: 'T18', name: '电气与消防布线', duration: 5, deps: ['T17'], phase: '3' },
+            { id: 'T19', name: '防火封堵 (Fire-blocking)', duration: 2, deps: ['T18'], phase: '3' },
+            { id: 'T20', name: '🚨 Town Check: 综合毛坯检查', duration: 2, deps: ['T16', 'T19'], phase: '3', isCheck: true },
+
+            // Phase 4
+            { id: 'T21', name: '全屋隔热保温 (Insulation)', duration: 4, deps: ['T20'], phase: '4' },
+            { id: 'T22', name: '🚨 Town Check: 保温审查 (Stretch Code)', duration: 1, deps: ['T21'], phase: '4', isCheck: true },
+            { id: 'T23', name: '挂石膏板 (Drywall Hanging)', duration: 5, deps: ['T22'], phase: '4' },
+            { id: 'T24', name: '石膏板抹灰、贴带与砂光', duration: 7, deps: ['T23'], phase: '4' },
+
+            // Phase 5
+            { id: 'T25', name: '硬木地板铺设', duration: 5, deps: ['T24'], phase: '5' },
+            { id: 'T26', name: '室内门套与踢脚线', duration: 5, deps: ['T25'], phase: '5' },
+            { id: 'T27', name: '室内油漆', duration: 6, deps: ['T26'], phase: '5' },
+            { id: 'T28', name: '厨房及浴室橱柜', duration: 4, deps: ['T25', 'T27'], phase: '5' },
+            { id: 'T29', name: '台面测量与等待安装', duration: 14, deps: ['T28'], phase: '5' },
+            { id: 'T30', name: '浴室瓷砖防水及铺贴', duration: 5, deps: ['T24'], phase: '5' },
+
+            // Phase 6
+            { id: 'T31', name: '电气设备及面板安装', duration: 4, deps: ['T29', 'T27'], phase: '6' },
+            { id: 'T32', name: '水暖洁具安装', duration: 3, deps: ['T29', 'T30'], phase: '6' },
+            { id: 'T33', name: '暖通面板及系统调试', duration: 2, deps: ['T31'], phase: '6' },
+
+            // Phase 7
+            { id: 'T34', name: '外墙壁板安装 (Siding)', duration: 6, deps: ['T15'], phase: '7' },
+            { id: 'T35', name: '后院露台(PT Deck)建造', duration: 4, deps: ['T34'], phase: '7' },
+            { id: 'T36', name: '工地清理与细节修补', duration: 3, deps: ['T32', 'T33', 'T35'], phase: '7' },
+            { id: 'T37', name: '🚨 Town Check: 最终竣工验收(Final)', duration: 2, deps: ['T36'], phase: '7', isCheck: true },
+            { id: 'T38', name: '颁发入伙纸(CO)', duration: 1, deps: ['T37'], phase: '7' }
+        ];
+
+        function formatDate(date) {
+            let year = date.getFullYear();
+            let month = (date.getMonth() + 1).toString().padStart(2, '0');
+            let day = date.getDate().toString().padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+
+        let taskDict = {};
+        let frappeTasks = [];
+
+        // 核心调度：跳过周日
+        rawTasks.forEach(t => {
+            let start = new Date(projectStartDate.valueOf());
+            if (t.deps.length > 0) {
+                let maxEnd = new Date(1970, 0, 1);
+                t.deps.forEach(depId => {
+                    if (taskDict[depId]) {
+                        let depEnd = new Date(taskDict[depId].end.valueOf());
+                        if (depEnd > maxEnd) maxEnd = depEnd;
+                    }
+                });
+                start = new Date(maxEnd.valueOf());
+                start.setDate(start.getDate() + 1);
+            }
+            while (start.getDay() === 0) start.setDate(start.getDate() + 1); // 起点避开周日
+            
+            let end = new Date(start.valueOf());
+            let daysToAdd = t.duration > 0 ? t.duration - 1 : 0;
+            let addedDays = 0;
+            
+            while (addedDays < daysToAdd) {
+                end.setDate(end.getDate() + 1);
+                if (end.getDay() !== 0) addedDays++; // 只有非周日才算有效工期
+            }
+
+            let taskObj = {
+                id: t.id,
+                name: t.name,
+                start: formatDate(start),
+                end: formatDate(end),
+                progress: 0,
+                dependencies: t.deps.join(', '),
+                custom_class: `phase-${t.phase} ${t.isCheck ? 'checkpoint-task' : ''}`,
+                custom_duration: t.duration,
+                phaseId: t.phase
+            };
+
+            taskDict[t.id] = { start: start, end: end };
+            frappeTasks.push(taskObj);
+        });
+
+        // 初始化图表
+        var gantt = new Gantt("#gantt", frappeTasks, {
+            header_height: 50,
+            column_width: 60, // 加宽以便显示 日期+星期几
+            step: 24,
+            view_modes: ['Half Day', 'Day', 'Week', 'Month'],
+            bar_height: 25,
+            bar_corner_radius: 4,
+            arrow_curve: 5,
+            padding: 18,
+            view_mode: 'Day',
+            date_format: 'YYYY-MM-DD',
+            on_view_change: function(mode) {
+                setTimeout(updateHeaders, 0); 
+            },
+            on_click: function (task) {
+                openModal(task);
+            },
+            custom_popup_html: function(task) {
+                return `
+                    <div style="background:#1f2937; color:white; padding:8px 12px; border-radius:6px; font-size:12px;">
+                        <strong>${task.name}</strong><br/>
+                        <span style="color:#9ca3af;">需做工：${task.custom_duration} 天</span><br/>
+                        <span style="color:#9ca3af;">点击查看详情与 AI 建议</span>
+                    </div>
+                `;
+            }
+        });
+
+        // ==========================================
+        // 横坐标文本与模块周期计算
+        // ==========================================
+        function updateHeaders() {
+            const lowerTexts = document.querySelectorAll('.gantt .lower-text');
+            const viewMode = gantt.options.view_mode;
+            
+            if (!gantt.dates || lowerTexts.length === 0) return;
+            
+            const daysOfWeek = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
+            if (viewMode === 'Day') {
+                gantt.dates.forEach((date, i) => {
+                    if (lowerTexts[i]) {
+                        // 使用 SVG 的 tspan 元素实现两行显示
+                        let dayName = daysOfWeek[date.getDay()];
+                        let dateStr = `${date.getMonth()+1}/${date.getDate()}`;
+                        let xPos = lowerTexts[i].getAttribute('x');
+                        
+                        lowerTexts[i].innerHTML = `
+                            <tspan x="${xPos}" dy="-4">${dayName}</tspan>
+                            <tspan x="${xPos}" dy="14">${dateStr}</tspan>
+                        `;
+                        lowerTexts[i].style.fontSize = '11px';
+                        
+                        if (date.getDay() === 0) {
+                            lowerTexts[i].style.fill = '#ef4444'; // 周日整体标红
+                            lowerTexts[i].style.fontWeight = 'bold';
+                        } else {
+                            // 非周日重置默认样式（防止渲染复用导致颜色残留）
+                            lowerTexts[i].style.fill = '#555';
+                            lowerTexts[i].style.fontWeight = 'normal';
+                        }
+                    }
+                });
+            } else if (viewMode === 'Week') {
+                gantt.dates.forEach((date, i) => {
+                    if (lowerTexts[i]) {
+                        let mon = new Date(date.valueOf());
+                        let day = mon.getDay() || 7; 
+                        if (day !== 1) mon.setDate(mon.getDate() - (day - 1)); 
+                        lowerTexts[i].textContent = `${mon.getMonth()+1}月${mon.getDate()}日 (周一)`;
+                        lowerTexts[i].style.fontSize = '12px';
+                        lowerTexts[i].style.fill = '#555';
+                        lowerTexts[i].style.fontWeight = 'normal';
+                    }
+                });
+            } else if (viewMode === 'Month') {
+                gantt.dates.forEach((date, i) => {
+                    if (lowerTexts[i]) {
+                        lowerTexts[i].textContent = `${date.getMonth()+1}月: 1号/15号`;
+                        lowerTexts[i].style.fill = '#555';
+                        lowerTexts[i].style.fontWeight = 'normal';
+                    }
+                });
+            }
+        }
+        setTimeout(updateHeaders, 0);
+
+        // 计算模块的工作日周期（仅统计模块从最初开工到最终完工跨越的非周日天数）
+        function calculatePhaseSummaries() {
+            const phaseNames = {
+                '1': '基础与地下', '2': '主体框架', '3': '机电毛坯',
+                '4': '保温与石膏板', '5': '室内硬装', '6': '机电精装', '7': '外墙与竣工'
+            };
+            const phaseColors = {
+                '1': 'bg-blue-500', '2': 'bg-emerald-500', '3': 'bg-amber-500',
+                '4': 'bg-violet-500', '5': 'bg-pink-500', '6': 'bg-orange-500', '7': 'bg-teal-500'
+            };
+            
+            let phaseStats = {};
+            Object.keys(phaseNames).forEach(p => phaseStats[p] = { min: null, max: null });
+
+            frappeTasks.forEach(t => {
+                let s = new Date(t.start);
+                let e = new Date(t.end);
+                if (!phaseStats[t.phaseId].min || s < phaseStats[t.phaseId].min) phaseStats[t.phaseId].min = s;
+                if (!phaseStats[t.phaseId].max || e > phaseStats[t.phaseId].max) phaseStats[t.phaseId].max = e;
+            });
+
+            // 工具：计算两个日期区间的纯工作日(除去周日)
+            function getWorkingDays(startDate, endDate) {
+                let count = 0;
+                let curDate = new Date(startDate.valueOf());
+                // 这里 <= endDate 因为甘特图中的 end date 也是需要做工的一天
+                while (curDate <= endDate) {
+                    if (curDate.getDay() !== 0) count++;
+                    curDate.setDate(curDate.getDate() + 1);
+                }
+                return count;
+            }
+
+            let legendHtml = `<div class="w-full text-xs text-gray-500 font-bold uppercase tracking-wider mb-3 pb-2 border-b border-gray-100">施工模块及项目周期 <span class="font-normal lowercase">(已扣除所有周日休假时间)</span></div>`;
+            
+            Object.keys(phaseNames).forEach(p => {
+                let stats = phaseStats[p];
+                let days = stats.min && stats.max ? getWorkingDays(stats.min, stats.max) : 0;
+                legendHtml += `
+                    <div class="flex items-center mb-2 w-full sm:w-1/2 md:w-1/3 lg:w-1/4 pr-4">
+                        <div class="w-4 h-4 rounded ${phaseColors[p]} mr-2 shadow-sm shrink-0"></div>
+                        <div class="truncate" title="${phaseNames[p]}"><span class="font-semibold text-gray-600">阶段${p}:</span> ${phaseNames[p]}</div>
+                        <div class="ml-auto bg-gray-100 text-indigo-700 px-2 py-0.5 rounded text-xs font-bold whitespace-nowrap">${days} 天</div>
+                    </div>`;
+            });
+
+            document.getElementById('dynamic-legend').innerHTML = legendHtml;
+        }
+        calculatePhaseSummaries();
+
+        // ==========================================
+        // 视图切换及 UI 逻辑
+        // ==========================================
+        function changeViewMode(mode, btnElement) {
+            gantt.change_view_mode(mode);
+            document.querySelectorAll('.view-btn').forEach(btn => {
+                btn.classList.remove('bg-white', 'shadow-sm');
+                btn.classList.add('bg-transparent');
+            });
+            btnElement.classList.remove('bg-transparent');
+            btnElement.classList.add('bg-white', 'shadow-sm');
+        }
+
+        function openModal(task) {
+            currentSelectedTask = task;
+            document.getElementById('modal-task-title').innerText = task.name;
+            document.getElementById('modal-task-start').innerText = task.start;
+            document.getElementById('modal-task-end').innerText = task.end;
+            document.getElementById('modal-task-duration').innerText = task.custom_duration;
+            
+            document.getElementById('ai-response-container').classList.add('hidden');
+            document.getElementById('ai-result').innerHTML = '';
+            
+            const modal = document.getElementById('task-modal');
+            const content = document.getElementById('modal-content');
+            modal.classList.remove('hidden');
+            setTimeout(() => content.classList.add('modal-enter-active'), 10);
+        }
+
+        function closeModal() {
+            const modal = document.getElementById('task-modal');
+            const content = document.getElementById('modal-content');
+            content.classList.remove('modal-enter-active');
+            setTimeout(() => modal.classList.add('hidden'), 200);
+            currentSelectedTask = null;
+        }
+
+        async function triggerAI(type) {
+            if(!currentSelectedTask) return;
+            const container = document.getElementById('ai-response-container');
+            const loading = document.getElementById('ai-loading');
+            const resultDiv = document.getElementById('ai-result');
+            
+            container.classList.remove('hidden');
+            loading.classList.remove('hidden');
+            resultDiv.classList.add('hidden');
+            resultDiv.innerHTML = '';
+
+            let prompt = "";
+            let sysInst = "你是一个专业的美国麻萨诸塞州注册建筑师和资深施工项目经理。回答请务必专业、简明扼要，且排版清晰易读。";
+
+            if (type === 'risk') {
+                prompt = `针对位于麻萨诸塞州梅德福(Medford, MA)的一个包含484 sqft加建与全屋Gut Rehab的住宅项目，即将执行任务【${currentSelectedTask.name}】（纯干活工期预计${currentSelectedTask.custom_duration}天）。请列出执行该任务时可能遇到的 3 个主要施工风险或延误因素，并给出针对性的管理/缓解建议。`;
+            } else if (type === 'materials') {
+                prompt = `作为专业建筑估算师，请列出在执行住宅改造任务【${currentSelectedTask.name}】时，承包商通常需要准备的核心建筑材料、设备和机械清单。不需要给出具体数量，按类别（如主材、辅材、机械/工具）列举即可。`;
+            }
+
+            const responseText = await fetchGeminiAPI(prompt, sysInst);
+            resultDiv.innerHTML = marked.parse(responseText);
+            loading.classList.add('hidden');
+            resultDiv.classList.remove('hidden');
+        }
+
+        async function generateGlobalReport() {
+            const container = document.getElementById('global-report-container');
+            const contentDiv = document.getElementById('global-report-content');
+            
+            container.classList.remove('hidden');
+            contentDiv.innerHTML = `
+                <div class="flex items-center justify-center py-6 text-indigo-600">
+                    <svg class="animate-spin -ml-1 mr-3 h-6 w-6 text-indigo-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                    <span>正在综合分析全盘进度计划，请稍候...</span>
+                </div>
+            `;
+
+            let scheduleSummary = rawTasks.map(t => `- [阶段${t.phase}] ${t.name} (做工${t.duration}天)`).join('\n');
+            const prompt = `这里是 8 Guild St 项目的甘特图阶段任务摘要（包含 Town Checkpoints）：\n${scheduleSummary}\n请作为高级项目总监，提供一份简短的【项目时间表综合评估报告】。包括：\n1. 关键路径上的核心瓶颈提示。\n2. 本项目的整体宏观风险。\n3. 给业主的 3 条最高优先级建议。`;
+            const sysInst = "你是资深的项目总监。使用专业且具备鼓励性的语言，排版要求使用 Markdown (加粗、列表)，结构清晰。";
+
+            const responseText = await fetchGeminiAPI(prompt, sysInst);
+            contentDiv.innerHTML = marked.parse(responseText);
+        }
+    </script>
+</body>
+</html>
