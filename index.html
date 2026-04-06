@@ -85,7 +85,7 @@
         <header class="mb-6 flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4">
             <div>
                 <h1 class="text-3xl font-bold text-gray-900">8 Guild St 住宅加建与改造项目</h1>
-                <p class="text-sm text-gray-500 mt-1">项目包含 484 sqft 新建扩容及全屋 Gut Rehab，包含雨水系统与 Town Checkpoints。</p>
+                <p class="text-sm text-gray-500 mt-1">项目包含 484 sqft 新建扩容及全屋 Gut Rehab，包含雨水系统、盲沟与 Town Checkpoints。</p>
             </div>
             
             <div class="flex flex-col sm:flex-row gap-3">
@@ -222,19 +222,43 @@
         // ==========================================
         const projectStartDate = new Date(2026, 3, 6); // 2026年4月6日 (周一)启动
 
-        // 数据中加入了 Town Checkpoints (带有 🚨 标志)
+        // 数据中加入了地下室 Slab 并行准备节点，以及精准的“第二天”并发逻辑
         const rawTasks = [
-            // Phase 1
+            // Phase 1 (已根据最新极速并行施工逻辑重排)
             { id: 'T1', name: '地基墙模板 (Wall Forms)', duration: 2, deps: [], phase: '1' },
-            { id: 'T2', name: '雨水管理系统 (Shea System)', duration: 2, deps: [], phase: '1' },
-            { id: 'T3', name: '🚨 Town Check: 浇筑前/雨水系统', duration: 1, deps: ['T1', 'T2'], phase: '1', isCheck: true },
+            { id: 'T3', name: '🚨 Town Check: 地基钢筋模板', duration: 1, deps: ['T1'], phase: '1', isCheck: true },
             { id: 'T4', name: '浇筑地基墙 (Pour)', duration: 1, deps: ['T3'], phase: '1' },
-            { id: 'T5', name: '拆模与外墙防水 (Damp-proofing)', duration: 3, deps: ['T4'], phase: '1' },
-            { id: 'T6', name: '地基回填与压实 (Backfill)', duration: 2, deps: ['T5'], phase: '1' },
-            { id: 'T7', name: '地下室及地坪浇筑 (Slab)', duration: 3, deps: ['T6'], phase: '1' },
+            
+            // 拆模后：防水与地下室内部准备同时开始
+            { id: 'T5', name: '拆模与外墙防水 (Damp-proofing)', duration: 2, deps: ['T4'], phase: '1' },
+            { id: 'T5_C', name: '地下室地坪准备 (Sump Pit/碎石/保温板)', duration: 2, deps: ['T4'], phase: '1' },
+            
+            // 【关键更新】盲沟在防水的第2天做：依赖T4(浇筑)，延迟1天开始
+            { id: 'T5_B', name: '铺设外围盲沟 (与防水第2天同步)', duration: 1, deps: ['T4'], lag: 1, phase: '1' },
+            
+            // 防水和盲沟做完后，开始地基回填
+            { id: 'T6_A', name: '地基回填与周边找平 (Backfill & Grade)', duration: 2, deps: ['T5', 'T5_B'], phase: '1' },
+            
+            // 【关键更新】渗透池挖坑在回填的第2天做：依赖防水和盲沟完成，延迟1天开始
+            { id: 'T2_A', name: '渗透池坑位挖掘 (与回填第2天同步)', duration: 1, deps: ['T5', 'T5_B'], lag: 1, phase: '1' },
+            
+            // 挖坑第二天，Town工程部来验收
+            { id: 'T2_B', name: '🚨 Town Check: 坑位挖掘验收 (工程部)', duration: 1, deps: ['T2_A'], phase: '1', isCheck: true },
+            
+            // 工程部验收后，安装Shea并铺设碎石
+            { id: 'T2_C', name: '安装6个Shea渗透池与铺设碎石', duration: 2, deps: ['T2_B'], phase: '1' },
+
+            // Civil Engineer 在Shea安装的第2天来现场签字背书 (封土前)
+            { id: 'T3_B', name: '🚨 Civil Eng: 雨水系统封土前签字', duration: 1, deps: ['T2_B'], lag: 1, phase: '1', isCheck: true },
+            
+            // 【关键更新】签字当天，立即完成雨水系统的封土与找平 (利用 lag: -1 实现同日并行)
+            { id: 'T6_B', name: '雨水系统封土与场地周边找平 (与签字同日)', duration: 1, deps: ['T3_B', 'T2_C'], lag: -1, phase: '1' },
+            
+            // 浇筑地坪：必须等地坪准备完成、并且外部所有回填封土完成（抵抗侧向土压）
+            { id: 'T7', name: '地下室及地坪浇筑 (Slab Pour)', duration: 2, deps: ['T6_A', 'T6_B', 'T5_C'], phase: '1' },
 
             // Phase 2
-            { id: 'T8', name: '底座与一楼楼板', duration: 3, deps: ['T6'], phase: '2' },
+            { id: 'T8', name: '底座与一楼楼板', duration: 3, deps: ['T7'], phase: '2' },
             { id: 'T9', name: '一楼外墙与承重墙', duration: 4, deps: ['T8'], phase: '2' },
             { id: 'T10', name: '二楼楼板与结构', duration: 3, deps: ['T9'], phase: '2' },
             { id: 'T11', name: '二楼外墙与内墙', duration: 4, deps: ['T10'], phase: '2' },
@@ -299,7 +323,9 @@
                     }
                 });
                 start = new Date(maxEnd.valueOf());
-                start.setDate(start.getDate() + 1);
+                start.setDate(start.getDate() + 1 + (t.lag || 0));
+            } else {
+                start.setDate(start.getDate() + (t.lag || 0));
             }
             while (start.getDay() === 0) start.setDate(start.getDate() + 1); // 起点避开周日
             
